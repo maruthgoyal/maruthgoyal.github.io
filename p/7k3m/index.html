@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<title>Private page</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light dark}
+body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;font:17px/1.45 system-ui,sans-serif;background:#efece6;color:#1d1c1a}
+form{width:min(360px,calc(100vw - 48px))}
+h1{font-size:24px;margin:0 0 6px}
+p{margin:0 0 18px;color:#5d5a54}
+label{display:block;font-weight:600;margin-bottom:6px}
+input{box-sizing:border-box;width:100%;font:inherit;padding:12px;border:1px solid #8b867c;border-radius:8px;background:#fff;color:#1d1c1a}
+button{margin-top:12px;width:100%;font:inherit;font-weight:600;padding:12px;border:0;border-radius:8px;background:#1d1c1a;color:#fff;cursor:pointer}
+button:disabled{opacity:.6}
+#msg{min-height:1.5em;margin-top:12px;color:inherit}
+@media(prefers-color-scheme:dark){body{background:#1b1a18;color:#f2efe9}p{color:#b5b0a6}input{background:#26241f;color:#f2efe9;border-color:#7d786d}button{background:#f2efe9;color:#1b1a18}}
+</style>
+</head>
+<body>
+<form id="f">
+<h1>Private page</h1>
+<p>Type the passphrase you were given to open it.</p>
+<label for="w">Passphrase</label>
+<input id="w" type="text" name="passphrase" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+<button id="b">Open</button>
+<div id="msg" role="status"></div>
+</form>
+<script>
+(async () => {
+  const $ = (i) => document.getElementById(i), say = (t) => { $('msg').textContent = t; }, S = 'k:' + location.pathname;
+  let file; const load = () => (file ??= fetch('page.bin').then((r) => { if (!r.ok) throw new Error('net'); return r.arrayBuffer(); }).catch((e) => { file = null; throw new Error('net'); }));
+  const open = async (raw, buf) => {
+    const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+    const zip = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(buf, 16, 12) }, key, new Uint8Array(buf, 28));
+    const html = await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    try { sessionStorage.setItem(S, btoa(String.fromCharCode(...raw))); } catch {}
+    document.open(); document.write(html); document.close();
+  };
+  if (!window.crypto?.subtle || !window.DecompressionStream) { say('This browser is too old to open the page. Please update it.'); $('b').disabled = true; return; }
+  // the page opens itself again after a reload in the same tab
+  let kept = null; try { kept = sessionStorage.getItem(S); } catch {}
+  if (kept) { $('f').style.visibility = 'hidden'; try { return await open(Uint8Array.from(atob(kept), (c) => c.charCodeAt(0)), await load()); } catch { try { sessionStorage.removeItem(S); } catch {} $('f').style.visibility = ''; } }
+  load().catch(() => {});
+  $('f').onsubmit = async (e) => {
+    e.preventDefault(); $('b').disabled = true; say('Opening…'); await new Promise((r) => setTimeout(r, 30));
+    try {
+      const buf = await load(), words = $('w').value.toLowerCase().trim().split(/[^a-z]+/).filter(Boolean).join('-');
+      const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(words), 'PBKDF2', false, ['deriveBits']);
+      const raw = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new Uint8Array(buf, 0, 16), iterations: 1500000 }, base, 256));
+      await open(raw, buf);
+    } catch (x) { say(x.message === 'net' ? 'The page did not download. Check your connection and try again.' : 'That passphrase did not work. Check the words and try again.'); $('b').disabled = false; $('w').focus(); }
+  };
+})();
+</script>
+</body>
+</html>
